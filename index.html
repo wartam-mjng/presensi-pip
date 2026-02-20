@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daftar Hadir - Penerima Bantuan PIP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loader {
+            border-top-color: #3498db;
+            animation: spinner 1.5s linear infinite;
+        }
+        @keyframes spinner {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Animasi untuk toast di bagian bawah */
+        .toast-enter {
+            transform: translateY(100%);
+            opacity: 0;
+        }
+        .toast-active {
+            transform: translateY(0);
+            opacity: 1;
+            transition: all 0.5s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-900 flex flex-col">
+
+    <div class="max-w-md mx-auto py-12 px-6 flex-grow">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-2xl font-extrabold text-blue-800 mb-1">Daftar Hadir</h1>
+            <h2 class="text-lg font-bold text-gray-700">Penerima Bantuan PIP</h2>
+            <div class="h-1 w-16 bg-blue-500 mx-auto rounded-full mt-3"></div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="flex flex-col items-center justify-center py-10">
+            <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-10 w-10 mb-4"></div>
+            <p class="text-gray-500 text-sm">Mengambil data siswa...</p>
+        </div>
+
+        <!-- Error Message (Inline) -->
+        <div id="errorMessage" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 text-sm">
+            Gagal mengambil data. Pastikan koneksi internet aktif.
+        </div>
+
+        <!-- Form Container -->
+        <div id="formContainer" class="hidden bg-white p-8 rounded-2xl shadow-xl shadow-blue-900/5 border border-gray-100">
+            <form id="pipForm" class="space-y-6">
+                <!-- Dropdown Kelas -->
+                <div>
+                    <label for="kelasSelect" class="block text-sm font-semibold text-gray-700 mb-2">Pilih Kelas</label>
+                    <select id="kelasSelect" class="block w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
+                        <option value="">-- Pilih Kelas --</option>
+                    </select>
+                </div>
+
+                <!-- Dropdown Nama (Dependent) -->
+                <div>
+                    <label for="namaSelect" class="block text-sm font-semibold text-gray-700 mb-2">Pilih Nama Siswa</label>
+                    <select id="namaSelect" disabled class="block w-full px-4 py-3 bg-gray-100 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="">-- Pilih Nama --</option>
+                    </select>
+                    <p id="helperText" class="mt-2 text-xs text-gray-400 italic">Silakan pilih kelas terlebih dahulu.</p>
+                </div>
+
+                <!-- Tombol Submit -->
+                <button type="button" id="btnSubmit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-200 transition-all active:transform active:scale-95">
+                    Konfirmasi Kehadiran
+                </button>
+            </form>
+        </div>
+
+        <footer class="mt-10 text-center text-gray-400 text-xs mb-20">
+            &copy; 2024 - Sistem Presensi PIP
+        </footer>
+    </div>
+
+    <!-- Notification Toast (Bagian Bawah) -->
+    <div id="toast" class="fixed bottom-0 left-0 right-0 p-4 z-50 pointer-events-none flex justify-center">
+        <div id="toastContent" class="toast-enter max-w-sm w-full bg-green-600 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center space-x-3 pointer-events-auto">
+            <svg class="h-6 w-6 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+            </svg>
+            <p id="successText" class="text-sm font-medium">Data berhasil dicatat!</p>
+        </div>
+    </div>
+
+    <script>
+        const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQocQbWI_fxW-dLDtNZoNWyJkIELyRhwVckdylsQ0alccSXi6knhnMWQ65_eRnQjjworjbRhqEEem4V/pub?gid=0&single=true&output=csv';
+        const GAS_URL = 'https://script.google.com/macros/s/AKfycbx3JQ6zmbnpFsxOv7k-ET07RMbl1sq6HnzAt_do-dZdjyzJnFMnBYa4NEgfusLpbxFdkw/exec'; 
+        
+        let allStudents = [];
+
+        const kelasSelect = document.getElementById('kelasSelect');
+        const namaSelect = document.getElementById('namaSelect');
+        const helperText = document.getElementById('helperText');
+        const loading = document.getElementById('loading');
+        const formContainer = document.getElementById('formContainer');
+        const errorMsg = document.getElementById('errorMessage');
+        const toastContent = document.getElementById('toastContent');
+        const successText = document.getElementById('successText');
+
+        async function init() {
+            try {
+                const response = await fetch(CSV_URL);
+                if (!response.ok) throw new Error();
+                const text = await response.text();
+                processData(text);
+                loading.classList.add('hidden');
+                formContainer.classList.remove('hidden');
+            } catch (err) {
+                loading.classList.add('hidden');
+                errorMsg.classList.remove('hidden');
+            }
+        }
+
+        function parseCSVLine(line) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const char = line[i];
+                if (char === '"' && line[i+1] === '"') {
+                    current += '"'; i++;
+                } else if (char === '"') {
+                    inQuotes = !inQuotes;
+                } else if (char === ',' && !inQuotes) {
+                    result.push(current);
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current);
+            return result;
+        }
+
+        function processData(csvText) {
+            const rows = csvText.split(/\r?\n/);
+            const classSet = new Set();
+
+            allStudents = rows.slice(1)
+                .filter(r => r.trim() !== '')
+                .map(row => {
+                    const cols = parseCSVLine(row);
+                    const nama = (cols[1] || '').trim();
+                    const kelas = (cols[2] || '').trim();
+                    if (kelas) classSet.add(kelas);
+                    return { nama, kelas };
+                })
+                .filter(s => s.nama !== '');
+
+            Array.from(classSet).sort().forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                opt.textContent = c;
+                kelasSelect.appendChild(opt);
+            });
+        }
+
+        kelasSelect.addEventListener('change', function() {
+            const selectedKelas = this.value;
+            namaSelect.innerHTML = '<option value="">-- Pilih Nama --</option>';
+            hideToast();
+            
+            if (selectedKelas) {
+                const filtered = allStudents
+                    .filter(s => s.kelas === selectedKelas)
+                    .sort((a, b) => a.nama.localeCompare(b.nama));
+                
+                filtered.forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s.nama;
+                    opt.textContent = s.nama;
+                    namaSelect.appendChild(opt);
+                });
+
+                namaSelect.disabled = false;
+                namaSelect.classList.replace('bg-gray-100', 'bg-gray-50');
+                helperText.classList.add('hidden');
+            } else {
+                namaSelect.disabled = true;
+                namaSelect.classList.replace('bg-gray-50', 'bg-gray-100');
+                helperText.classList.remove('hidden');
+            }
+        });
+
+        function showToast(message) {
+            successText.innerText = message;
+            toastContent.classList.remove('toast-enter');
+            toastContent.classList.add('toast-active');
+            
+            // Sembunyikan otomatis setelah 5 detik
+            setTimeout(hideToast, 5000);
+        }
+
+        function hideToast() {
+            toastContent.classList.remove('toast-active');
+            toastContent.classList.add('toast-enter');
+        }
+
+        document.getElementById('btnSubmit').addEventListener('click', async () => {
+            const selectedNama = namaSelect.value;
+            const selectedKelas = kelasSelect.value;
+
+            if (!selectedNama || !selectedKelas) {
+                alert("Pilih Kelas dan Nama terlebih dahulu.");
+                return;
+            }
+
+            const btn = document.getElementById('btnSubmit');
+            const originalText = btn.innerText;
+            btn.disabled = true;
+            btn.innerText = "Mengirim...";
+
+            try {
+                const formData = new URLSearchParams();
+                formData.append('nama', selectedNama);
+                formData.append('kelas', selectedKelas);
+
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: formData
+                });
+
+                showToast(`Terima kasih ${selectedNama}, kehadiran Anda telah dicatat!`);
+                
+                // Reset form
+                kelasSelect.value = "";
+                namaSelect.innerHTML = '<option value="">-- Pilih Nama --</option>';
+                namaSelect.disabled = true;
+                namaSelect.classList.replace('bg-gray-50', 'bg-gray-100');
+                helperText.classList.remove('hidden');
+
+            } catch (err) {
+                alert("Terjadi kesalahan saat menyimpan data.");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = originalText;
+            }
+        });
+
+        window.onload = init;
+    </script>
+</body>
+</html>
